@@ -3,11 +3,33 @@
 #include <windows.h>
 #include <psapi.h>
 #include <memory> // for unique_ptr<>
+#include <wil\resource.h>
+
+bool EnableDebugPrivilege() {
+    wil::unique_handle hToken;
+    if (!::OpenProcessToken(::GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES,
+        hToken.addressof()))
+        return false;
+    TOKEN_PRIVILEGES tp;
+    tp.PrivilegeCount = 1;
+    tp.Privileges[0].Attributes = SE_PRIVILEGE_ENABLED;
+    if (!::LookupPrivilegeValue(nullptr, SE_DEBUG_NAME, &tp.Privileges[0].Luid))
+        return false;
+    if (!::AdjustTokenPrivileges(hToken.get(), FALSE, &tp, sizeof(tp),
+        nullptr, nullptr))
+        return false;
+    return ::GetLastError() == ERROR_SUCCESS;
+}
 
 int main()
 {
     const int MaxCount = 1024;
-    DWORD pids[MaxCount];
+    //DWORD pids[MaxCount];
+    std::unique_ptr<DWORD[]> pids;
+
+    EnableDebugPrivilege();
+
+    /*
     DWORD actualSize;
     if (::EnumProcesses(pids, sizeof(pids), &actualSize)) {
         // assume actualSize < sizeof(pids)
@@ -16,14 +38,14 @@ int main()
             // do something with pids[i]
         }
     }
-
+    */
 
     // version 2
     int Version = 2;
     if (Version == 2)
     {
         int maxCount = 256;
-        std::unique_ptr<DWORD[]> pids;
+        
         int count = 0;
         for (;;) { // 正常情况，只会执行一次，最多执行两次
             pids = std::make_unique<DWORD[]>(maxCount); // 分配出独占的内存
@@ -42,20 +64,12 @@ int main()
         // 处理得到的pid
         for (int i = 0; i < count; i++) {
             // do something with pids[i]
-        }
-    }
-    
-    // query process's image name and started time ////////////////////////////////////////
-    if (Version == 3)
-    {
-        // count is the number of processes
-        for (int i = 0; i < count; i++) {
             DWORD pid = pids[i];
 
             // 打开一个可以查询有限信息的句柄
             HANDLE hProcess = ::OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
             if (!hProcess) {
-                printf("Failed to open a handle to process %d (error=%d)\n", pid, ::GetLastError());
+                printf("(%d) Failed to open a handle to process %d (error=%d)\n", i, pid, ::GetLastError());
                 continue;
             }
 
@@ -69,12 +83,14 @@ int main()
             // 镜像文件名
             WCHAR exeName[MAX_PATH];
             DWORD size = MAX_PATH;
-            DWORD count = ::QueryFullProcessImageName(hProcess, 0, exeName, &size);
+            BOOL result = ::QueryFullProcessImageName(hProcess, 0, exeName, &size);
 
             // 输出得到的信息
-            printf("PID: %5d, Start: %d/%d/%d %02d:%02d:%02d Image: %ws\n",
+            printf("(%d) PID: %5d, Start: %d/%d/%d %02d:%02d:%02d Image: %ws\n",i,
                 pid, st.wDay, st.wMonth, st.wYear, st.wHour, st.wMinute, st.wSecond,
-                count > 0 ? exeName : L"Unknown");
+                result ? exeName : L"Unknown");
         }
     }
+
+    getchar();
 }
