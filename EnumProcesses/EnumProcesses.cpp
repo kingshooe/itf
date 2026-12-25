@@ -4,6 +4,41 @@
 #include <psapi.h>
 #include <memory> // for unique_ptr<>
 #include <wil\resource.h>
+#include <tlhelp32.h>
+#include <wtsapi32.h>
+#include <atlstr.h>
+
+#pragma comment (lib, "wtsapi32.lib")
+
+CString GetUserNameFromSid(PSID sid) {
+    if (sid == nullptr)
+        return L"";
+    WCHAR name[128], domain[64];
+    DWORD len = _countof(name);
+    DWORD domainLen = _countof(domain);
+    SID_NAME_USE use;
+    if (!::LookupAccountSid(nullptr, sid, name, &len, domain, &domainLen, &use))
+        return L"";
+    return CString(domain) + L"\\" + name;
+}
+
+bool EnumerateProcesses1() {
+    PWTS_PROCESS_INFO info;
+    DWORD count;
+
+    if (!::WTSEnumerateProcesses(WTS_CURRENT_SERVER_HANDLE, 0, 1, &info, &count))
+        return false;
+
+    for (DWORD i = 0; i < count; i++) {
+        auto pi = info + i;
+        printf("\n (%d) PID: %5d (SessionID: %d) (User: %ws) %ws",
+            i,pi->ProcessId, pi->SessionId,
+            (PCWSTR)GetUserNameFromSid(pi->pUserSid), pi->pProcessName);
+    }
+    ::WTSFreeMemory(info);
+
+    return true;
+}
 
 bool EnableDebugPrivilege() {
     wil::unique_handle hToken;
@@ -23,6 +58,8 @@ bool EnableDebugPrivilege() {
 
 int main()
 {
+    EnumerateProcesses1();
+
     const int MaxCount = 1024;
     //DWORD pids[MaxCount];
     std::unique_ptr<DWORD[]> pids;
@@ -41,7 +78,7 @@ int main()
     */
 
     // version 2
-    int Version = 2;
+    int Version = -1;
     if (Version == 2)
     {
         int maxCount = 256;
@@ -91,6 +128,32 @@ int main()
                 result ? exeName : L"Unknown");
         }
     }
+
+
+    if (Version == 3)
+    {
+        HANDLE hSnapshot = ::CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if (hSnapshot == INVALID_HANDLE_VALUE) {
+            // handle error
+        }
+
+        PROCESSENTRY32 pe;
+        pe.dwSize = sizeof(pe);
+        if (!::Process32First(hSnapshot, &pe)) {
+            // unlikely - handle error
+        }
+
+        int index = 0;
+
+        do {
+            printf("(%d) PID:%6d (PPID:%6d): %ws (Threads=%d) (Priority=%d)\n",
+                index++,pe.th32ProcessID, pe.th32ParentProcessID, pe.szExeFile,
+                pe.cntThreads, pe.pcPriClassBase);
+        } while (::Process32Next(hSnapshot, &pe));
+
+        ::CloseHandle(hSnapshot);
+    }
+    
 
     getchar();
 }
