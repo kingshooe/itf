@@ -7,6 +7,7 @@
 #include <tlhelp32.h>
 #include <wtsapi32.h>
 #include <atlstr.h>
+#include <atltime.h>
 
 #pragma comment (lib, "wtsapi32.lib")
 
@@ -56,9 +57,35 @@ bool EnableDebugPrivilege() {
     return ::GetLastError() == ERROR_SUCCESS;
 }
 
+CString GetCpuTime(PWTS_PROCESS_INFO_EX pi) {
+    auto totalTime = pi->KernelTime.QuadPart + pi->UserTime.QuadPart;
+    return CTimeSpan(totalTime / 10000000LL).Format(L"%D:%H:%M:%S");
+}
+
+// 含有句柄数与线程数
+bool EnumerateProcesses2() {
+    PWTS_PROCESS_INFO_EX info;
+    DWORD count;
+    DWORD level = 1;
+    // extended info
+    if (!::WTSEnumerateProcessesEx(WTS_CURRENT_SERVER_HANDLE, &level,
+        WTS_ANY_SESSION, (PWSTR*)&info, &count))
+        return false;
+    for (DWORD i = 0; i < count; i++) {
+        auto pi = info + i;
+        printf("\n(%d)PID: %5d (SessionID: %d) (ThreadCount: %3d) (HandleCount: %4d) (CPU Time: %ws) (DonmainT: %ws) %ws",
+            i, pi->ProcessId, pi->SessionId, pi->NumberOfThreads, pi->HandleCount,
+            (PCWSTR)GetCpuTime(pi),
+            (PCWSTR)GetUserNameFromSid(pi->pUserSid), pi->pProcessName);
+    }
+    ::WTSFreeMemoryEx(WTSTypeProcessInfoLevel1, info, count);
+    return true;
+}
+
 int main()
 {
-    EnumerateProcesses1();
+    //EnumerateProcesses1();
+    EnumerateProcesses2();
 
     const int MaxCount = 1024;
     //DWORD pids[MaxCount];
