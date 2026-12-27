@@ -8,6 +8,7 @@
 #include <wtsapi32.h>
 #include <atlstr.h>
 #include <atltime.h>
+#include <assert.h>
 
 #pragma comment (lib, "wtsapi32.lib")
 
@@ -82,10 +83,161 @@ bool EnumerateProcesses2() {
     return true;
 }
 
-int main()
+////////////////// chapter 4 Jobs ////////////////////////////////////////
+bool AddProcessToJob(HANDLE hJob, DWORD pid) {
+    HANDLE hProcess = ::OpenProcess(PROCESS_SET_QUOTA | PROCESS_TERMINATE, FALSE, pid);
+    if (!hProcess)
+        return false;
+    BOOL success = ::AssignProcessToJobObject(hJob, hProcess);
+    ::CloseHandle(hProcess);
+    return success ? true : false;
+}
+
+HANDLE CreateSimpleProcess(PCWSTR name) {
+    std::wstring sname(name);
+    PROCESS_INFORMATION pi;
+    STARTUPINFO si = { sizeof(si) };
+    if (!::CreateProcess(nullptr, const_cast<PWSTR>(sname.data()), nullptr, nullptr,
+        FALSE, CREATE_BREAKAWAY_FROM_JOB | CREATE_NEW_CONSOLE,
+        nullptr, nullptr, &si, &pi))
+        return nullptr;
+
+    ::CloseHandle(pi.hThread);
+    return pi.hProcess;
+}
+HANDLE CreateJobHierarchy() {
+    auto hJob1 = ::CreateJobObject(nullptr, L"Job1");
+    assert(hJob1);
+    auto hProcess1 = CreateSimpleProcess(L"mspaint");
+    auto success = ::AssignProcessToJobObject(hJob1, hProcess1);
+    assert(success);
+
+    auto hJob2 = ::CreateJobObject(nullptr, L"Job2");
+    assert(hJob2);
+    success = ::AssignProcessToJobObject(hJob2, hProcess1); // form the hierarchy
+    assert(success);
+
+    auto hProcess2 = CreateSimpleProcess(L"mstsc");
+    success = ::AssignProcessToJobObject(hJob2, hProcess2);
+    assert(success);
+
+    auto hProcess3 = CreateSimpleProcess(L"cmd");
+    success = ::AssignProcessToJobObject(hJob1, hProcess3);
+    assert(success);
+    // not bothering to close process and job 2 handles
+    return hJob1;
+}
+
+int chapter1()
 {
-    //EnumerateProcesses1();
-    EnumerateProcesses2();
+    printf("Please input ErrorNumber for  ShowErrorMessage\n");
+    int message = 0;
+    ::scanf_s("%d", &message);
+    ::getchar();
+
+    //int message = atoi(argv[1]);
+    LPWSTR text;
+    DWORD chars = ::FormatMessage(
+        FORMAT_MESSAGE_ALLOCATE_BUFFER |
+        // function allocates
+        FORMAT_MESSAGE_FROM_SYSTEM |
+        FORMAT_MESSAGE_IGNORE_INSERTS,
+        nullptr, message, 0,
+        (LPWSTR)&text,
+        // ugly cast
+        0, nullptr);
+
+    if (chars > 0) {
+        char szResult[256] = { 0 };
+        int len = WideCharToMultiByte(CP_ACP, 0, text, -1, NULL, 0, nullptr, nullptr);
+        WideCharToMultiByte(CP_ACP, 0, text, -1, szResult, len, 0, NULL);
+        printf("Message %d: %s\n", message, szResult);
+        ::LocalFree(text);
+    }
+    else {
+        printf("No such error exists\n");
+    }
+
+    return 0;
+}
+bool chapter4()
+{
+    auto hJob = CreateJobHierarchy();
+    printf("Press n key to terminate parent job...\n");
+    ::getchar();
+    ::TerminateJobObject(hJob, 0);
+
+    return true;
+}
+
+int chapter1_2()
+{
+    SYSTEM_INFO si;
+    ::GetNativeSystemInfo(&si);
+    printf("Number of Logical Processors: %d\n", si.dwNumberOfProcessors);
+    printf("Page size: %d Bytes\n", si.dwPageSize);
+    printf("Processor Mask: 0x%p\n", (PVOID)si.dwActiveProcessorMask);
+    printf("Minimum process address: 0x%p\n", si.lpMinimumApplicationAddress);
+    printf("Maximum process address: 0x%p\n", si.lpMaximumApplicationAddress);
+    return 0;
+}
+
+int main(int argc, const char* argv[] )
+{
+    int functionNum = 0;
+    
+    do
+    {
+        printf(" 0, exit\n");
+        printf(" 1, chapter 1  ShowErrorMessage\n");
+        printf(" 2, chapter 1.2  ShowProcessInformation\n");
+        printf(" 3, chapter 3  EnumerateProcesses1\n");
+        printf(" 4, chapter 3-2  EnumerateProcesses2\n");
+        printf(" 5, chapter 4  Process Job Conception\n");
+        
+        ::scanf_s("%d", &functionNum);
+        ::getchar();
+        
+        switch (functionNum)
+        {
+        case 0:
+        {
+            return 0;
+        }
+        case 1:
+        {
+            chapter1();
+            break;
+        }
+        case 2:
+        {
+            chapter1_2();
+            break;
+        }
+        case 3:
+        {
+            EnumerateProcesses1();
+            break;
+        }
+        case 4:
+        {
+            EnumerateProcesses2();
+            break;
+        }
+        case 5:
+        {
+            chapter4();
+            break;
+        }
+        }
+
+        functionNum = -1;
+
+    } while (functionNum != 0);
+
+   
+
+    /*
 
     const int MaxCount = 1024;
     //DWORD pids[MaxCount];
@@ -93,16 +245,16 @@ int main()
 
     EnableDebugPrivilege();
 
-    /*
-    DWORD actualSize;
-    if (::EnumProcesses(pids, sizeof(pids), &actualSize)) {
-        // assume actualSize < sizeof(pids)
-        int count = actualSize / sizeof(DWORD);
-        for (int i = 0; i < count; i++) {
-            // do something with pids[i]
-        }
-    }
-    */
+    
+    //DWORD actualSize;
+    //if (::EnumProcesses(pids, sizeof(pids), &actualSize)) {
+    //    // assume actualSize < sizeof(pids)
+    //    int count = actualSize / sizeof(DWORD);
+    //    for (int i = 0; i < count; i++) {
+    //        // do something with pids[i]
+    //    }
+    //}
+    
 
     // version 2
     int Version = -1;
@@ -183,4 +335,5 @@ int main()
     
 
     getchar();
+    */
 }
