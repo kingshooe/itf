@@ -176,24 +176,126 @@ int chapter1_2()
     ::GetNativeSystemInfo(&si);
     printf("Number of Logical Processors: %d\n", si.dwNumberOfProcessors);
     printf("Page size: %d Bytes\n", si.dwPageSize);
-    printf("Processor Mask: 0x%p\n", (PVOID)si.dwActiveProcessorMask);
     printf("Minimum process address: 0x%p\n", si.lpMinimumApplicationAddress);
     printf("Maximum process address: 0x%p\n", si.lpMaximumApplicationAddress);
+
+#ifdef _WIN64
+    printf("Processor Mask: 0x%016llX\n", si.dwActiveProcessorMask);
+#else
+    printf("Processor Mask: 0x%08X\n", si.dwActiveProcessorMask);
+#endif
+    auto sharedUserData = (BYTE*)0x7FFE0000;
+    printf("Version: %d.%d.%d\n",
+        *(ULONG*)(sharedUserData + 0x26c),
+        // major version offset
+        *(ULONG*)(sharedUserData + 0x270),
+        // minor version offset
+        *(ULONG*)(sharedUserData + 0x260)); // build number offset (Windows 10)
+
+    //WCHAR path[MAX_PATH];
+    //::GetFullPathName(L"c:mydata.txt", MAX_PATH, path, nullptr);
+
     return 0;
 }
 
-int main(int argc, const char* argv[] )
+#define WM_NOTIFY_INSTANCE (WM_USER + 100)
+void NotifyOtherInstance() {
+    auto hWnd = ::FindWindow(nullptr, L"Single Instance");
+    if (!hWnd) {
+        ::MessageBox(nullptr, L"Failed to locate other instance window",
+            L"Single Instance", MB_OK);
+        return;
+    }
+    ::PostMessage(hWnd, WM_NOTIFY_INSTANCE, ::GetCurrentProcessId(), 0);
+    ::ShowWindow(hWnd, SW_NORMAL);
+    ::SetForegroundWindow(hWnd);
+}
+
+int chapter2_ObjectsAndHandles()
+{
+    HANDLE hMutex = ::CreateMutex(nullptr, FALSE, L"SingleInstanceMutex");
+    if (!hMutex) {
+        CString text;
+        text.Format(L"Failed to create mutex (Error: %d)", ::GetLastError());
+        ::MessageBox(nullptr, text, L"Single Instance", MB_OK);
+        return 0;
+    }
+
+    if (::GetLastError() == ERROR_ALREADY_EXISTS) {
+        NotifyOtherInstance();
+        return 0;
+    }
+
+    return 0;
+}
+
+bool KillProcess(DWORD pid) {
+    // open a powerful-enough handle to the process
+    HANDLE hProcess = ::OpenProcess(PROCESS_TERMINATE, FALSE, pid);
+    if (!hProcess)
+        return false;
+    // now kill it with some arbitrary exit code
+    BOOL success = ::TerminateProcess(hProcess, 1);
+    // close the handle
+    ::CloseHandle(hProcess);
+    return success != FALSE;
+}
+
+int chapter3_GetEnvironmentStrings()
+{
+    PWSTR env = ::GetEnvironmentStrings();
+    WCHAR text[8192] = { 0 };
+    auto p = env;
+    while (*p) {
+        auto equals = wcschr(p, L'=');
+        if (equals != p) {
+            // eliminate empty names/values
+            wcsncat_s(text, p, equals - p);
+            wcscat_s(text, L": ");
+            wcscat_s(text, equals + 1);
+            wcscat_s(text, L"\n");
+        }
+        p += wcslen(p) + 1;
+    }
+    ::FreeEnvironmentStrings(env);
+
+    wprintf(L"environment string:%s", text);
+    return 0;
+}
+
+// HKEY_LOCAL_MACHINE\System\CurrentControlSet\Control\SessionManager\Environment
+int chapter3_processes(const char* env[])
+{
+    for (int i = 0; ; i++) {
+        if (env[i] == nullptr)
+            break;
+        char* equals = (char*)strchr(env[i], '=');
+        // change the equals to NULL
+        *equals = '\0';
+        printf("%s: %s\n", env[i], equals + 1);
+        // for consistency, revert the equals sign
+        *equals = '=';
+    }
+
+    
+    return 0;
+}
+
+int main(int argc, const char* argv[], const char* env[])
 {
     int functionNum = 0;
     
     do
     {
-        printf(" 0, exit\n");
+        printf("\n 0, exit\n");
         printf(" 1, chapter 1  ShowErrorMessage\n");
         printf(" 2, chapter 1.2  ShowProcessInformation\n");
         printf(" 3, chapter 3  EnumerateProcesses1\n");
         printf(" 4, chapter 3-2  EnumerateProcesses2\n");
         printf(" 5, chapter 4  Process Job Conception\n");
+        printf(" 6, chapter 3  Process Environment Variables\n");
+        printf(" 7, chapter 3  Get Environment Strings\n");
+
         
         ::scanf_s("%d", &functionNum);
         ::getchar();
@@ -227,6 +329,16 @@ int main(int argc, const char* argv[] )
         case 5:
         {
             chapter4();
+            break;
+        }
+        case 6:
+        {
+            chapter3_processes(env);
+            break;
+        }
+        case 7:
+        {
+            chapter3_GetEnvironmentStrings();
             break;
         }
         }
