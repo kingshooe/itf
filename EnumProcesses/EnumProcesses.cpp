@@ -281,6 +281,136 @@ int chapter3_processes(const char* env[])
     return 0;
 }
 
+//////////////////////// chapter 5 threads ////////////////////////////////////
+DWORD WINAPI DoWork(PVOID) {
+    printf("Thread ID running DoWork: %u\n", ::GetCurrentThreadId());
+    // simulate some heavy work...
+    ::Sleep(3000);
+    // return a result
+    return 42;
+}
+
+int chapter5()
+{
+    HANDLE hThread = ::CreateThread(nullptr, 0, DoWork, nullptr, 0, nullptr);
+    if (!hThread) {
+        printf("Failed to create thread (error=%d)\n", ::GetLastError());
+        return 1;
+    }
+    // print ID of main thread
+    printf("Main thread ID: %u\n", ::GetCurrentThreadId());
+
+    // wait for the thread to finish
+    ::WaitForSingleObject(hThread, INFINITE);
+
+    DWORD result;
+    ::GetExitCodeThread(hThread, &result);
+    printf("Thread done. Result: %u\n", result);
+
+    ::CloseHandle(hThread);
+
+    return 0;
+}
+
+struct PrimesData {
+    int From, To;
+    int Count;
+};
+
+bool IsPrime(int n) {
+    if (n < 2)
+        return false;
+    if (n == 2)
+        return true;
+    int limit = (int)::sqrt(n);
+    for (int i = 2; i <= limit; i++)
+        if (n % i == 0)
+            return false;
+    return true;
+}
+
+DWORD WINAPI CalcPrimes(PVOID param) {
+    auto data = static_cast<PrimesData*>(param);
+    int from = data->From, to = data->To;
+    int count = 0;
+    for (int i = from; i <= to; i++)
+        if (IsPrime(i))
+        {
+            //printf("ThreadID:%d, Found Prime:%u\n", ::GetCurrentThreadId(), i);
+            count++;
+        }
+        
+    data->Count = count;
+
+    return count;
+}
+
+int CalcAllPrimes(int from, int to, int threads, DWORD& elapsed) {
+    auto start = ::GetTickCount64();
+    // allocate data for each thread
+    auto data = std::make_unique<PrimesData[]>(threads);
+    // allocate an array of handles
+    auto handles = std::make_unique<HANDLE[]>(threads);
+
+    int chunk = (to - from + 1) / threads;
+    for (int i = 0; i < threads; i++) {
+        auto& d = data[i];
+        d.From = i * chunk;
+        d.To = i == threads - 1 ? to : (i + 1) * chunk - 1;
+        DWORD tid;
+        handles[i] = ::CreateThread(nullptr, 0, CalcPrimes, &d, 0, &tid);
+        assert(handles[i]);
+        printf("Thread %d created. TID=%u\n", i + 1, tid);
+    }
+
+	// wait for all threads to finish
+    ::WaitForMultipleObjects(threads, handles.get(), TRUE, INFINITE);
+
+    elapsed = static_cast<DWORD>(::GetTickCount64() - start);
+    FILETIME dummy, kernel, user;
+    int total = 0;
+    for (int i = 0; i < threads; i++) {
+        ::GetThreadTimes(handles[i], &dummy, &dummy, &kernel, &user);
+        int count = data[i].Count;
+        printf("Thread %2d Count: %7d. Execution time: %4u msec\n",
+            i + 1, count,
+            (user.dwLowDateTime + kernel.dwLowDateTime) / 10000);
+        total += count;
+        ::CloseHandle(handles[i]);
+    }
+    return total;
+}
+
+int chapter5_2_find_primes()
+{
+    printf("Usage: PrimesCounter <from> <to> <threads>\n");
+
+    printf("Please Input the starting number<default 3>:\n");
+    int from = 3;
+    ::scanf_s("%d", &from);
+    ::getchar();
+
+	printf("Please Input the ending number<default 100>:\n");
+    int to = 100;
+    ::scanf_s("%d", &to);
+    ::getchar();
+    
+    printf("Please Input the number of threads<default 4>:\n");
+    int threads = 4;
+    ::scanf_s("%d", &threads);
+    ::getchar();
+
+    if (from < 1 || to < 1 || threads < 1 || threads > 64) {
+        printf("Invalid input.\n");
+        return 1;
+    }
+
+    DWORD elapsed;
+    int count = CalcAllPrimes(from, to, threads, elapsed);
+    printf("Total primes: %d. Elapsed: %d msec\n", count, elapsed);
+
+    return 0;
+}
 int main(int argc, const char* argv[], const char* env[])
 {
     int functionNum = 0;
@@ -295,7 +425,8 @@ int main(int argc, const char* argv[], const char* env[])
         printf(" 5, chapter 4  Process Job Conception\n");
         printf(" 6, chapter 3  Process Environment Variables\n");
         printf(" 7, chapter 3  Get Environment Strings\n");
-
+        printf(" 8, chapter 5  Create Thread\n");
+		printf(" 9, chapter 5-2  Find Primes\n");
         
         ::scanf_s("%d", &functionNum);
         ::getchar();
@@ -341,8 +472,17 @@ int main(int argc, const char* argv[], const char* env[])
             chapter3_GetEnvironmentStrings();
             break;
         }
+        case 8:
+        {
+            chapter5();
+            break;
         }
-
+        case 9:
+        {
+            chapter5_2_find_primes();
+            break;
+        }
+        }
         functionNum = -1;
 
     } while (functionNum != 0);
