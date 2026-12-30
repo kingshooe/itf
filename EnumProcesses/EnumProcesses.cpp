@@ -83,6 +83,87 @@ bool EnumerateProcesses2() {
     return true;
 }
 
+int EnumerateProcesses1_2() {
+    int maxCount = 256;
+    const int MaxCount = 1024;
+    //DWORD pids[MaxCount];
+    std::unique_ptr<DWORD[]> pids;
+    int count = 0;
+
+    EnableDebugPrivilege();
+    
+    for (;;) { // 正常情况，只会执行一次，最多执行两次
+        pids = std::make_unique<DWORD[]>(maxCount); // 分配出独占的内存
+        DWORD actualSize;
+        if (!::EnumProcesses(pids.get(), maxCount * sizeof(DWORD), &actualSize))  //枚举出进程ID, 所有的
+            break;
+
+        count = actualSize / sizeof(DWORD);
+        if (count < maxCount) // 获取到了有效的pid数据数据
+            break;
+
+        // need to resize
+        maxCount *= 2;
+    }
+
+    // 处理得到的pid
+    for (int i = 0; i < count; i++) {
+        // do something with pids[i]
+        DWORD pid = pids[i];
+
+        // 打开一个可以查询有限信息的句柄
+        HANDLE hProcess = ::OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+        if (!hProcess) {
+            printf("(%d) Failed to open a handle to process %d (error=%d)\n", i, pid, ::GetLastError());
+            continue;
+        }
+
+        // 启动时间
+        FILETIME start = { 0 }, dummy;
+        ::GetProcessTimes(hProcess, &start, &dummy, &dummy, &dummy);
+        SYSTEMTIME st;
+        ::FileTimeToLocalFileTime(&start, &start);
+        ::FileTimeToSystemTime(&start, &st);
+
+        // 镜像文件名
+        WCHAR exeName[MAX_PATH];
+        DWORD size = MAX_PATH;
+        BOOL result = ::QueryFullProcessImageName(hProcess, 0, exeName, &size);
+
+        // 输出得到的信息
+        printf("(%d) PID: %5d, Start: %d/%d/%d %02d:%02d:%02d Image: %ws\n", i,
+            pid, st.wDay, st.wMonth, st.wYear, st.wHour, st.wMinute, st.wSecond,
+            result ? exeName : L"Unknown");
+    }
+
+    return 0;
+}
+
+int EnumerateProcesses1_3() {
+    HANDLE hSnapshot = ::CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (hSnapshot == INVALID_HANDLE_VALUE) {
+        // handle error
+    }
+
+    PROCESSENTRY32 pe;
+    pe.dwSize = sizeof(pe);
+    if (!::Process32First(hSnapshot, &pe)) {
+        // unlikely - handle error
+    }
+
+    int index = 0;
+
+    do {
+        printf("(%d) PID:%6d (PPID:%6d): %ws (Threads=%d) (Priority=%d)\n",
+            index++, pe.th32ProcessID, pe.th32ParentProcessID, pe.szExeFile,
+            pe.cntThreads, pe.pcPriClassBase);
+    } while (::Process32Next(hSnapshot, &pe));
+
+    ::CloseHandle(hSnapshot);
+
+    return 0;
+}
+
 ////////////////// chapter 4 Jobs ////////////////////////////////////////
 bool AddProcessToJob(HANDLE hJob, DWORD pid) {
     HANDLE hProcess = ::OpenProcess(PROCESS_SET_QUOTA | PROCESS_TERMINATE, FALSE, pid);
@@ -417,6 +498,7 @@ int main(int argc, const char* argv[], const char* env[])
     
     do
     {
+        printf("\n ================================================ \n");
         printf("\n 0, exit\n");
         printf(" 1, chapter 1  ShowErrorMessage\n");
         printf(" 2, chapter 1.2  ShowProcessInformation\n");
@@ -427,6 +509,8 @@ int main(int argc, const char* argv[], const char* env[])
         printf(" 7, chapter 3  Get Environment Strings\n");
         printf(" 8, chapter 5  Create Thread\n");
 		printf(" 9, chapter 5-2  Find Primes\n");
+        printf(" 10, chapter 3-1-2  EnumerateProcesses by windows terminal services\n");
+        printf(" 11, chapter 3-1-3  EnumerateProcesses by snapshot of process\n");
         
         ::scanf_s("%d", &functionNum);
         ::getchar();
@@ -482,21 +566,34 @@ int main(int argc, const char* argv[], const char* env[])
             chapter5_2_find_primes();
             break;
         }
+
+        case 10:
+        {
+            EnumerateProcesses1_2();
+            break;
         }
+
+        case 11:
+        {
+            EnumerateProcesses1_3();
+            break;
+        }
+
+        default:
+        {
+            printf("!!!!!!!!!!!!Invalid input!!!!!!!!!!!!!!!\n");
+            break;
+        }
+        }
+
         functionNum = -1;
 
     } while (functionNum != 0);
 
-   
+    return 0;
 
-    /*
-
-    const int MaxCount = 1024;
+    //const int MaxCount = 1024;
     //DWORD pids[MaxCount];
-    std::unique_ptr<DWORD[]> pids;
-
-    EnableDebugPrivilege();
-
     
     //DWORD actualSize;
     //if (::EnumProcesses(pids, sizeof(pids), &actualSize)) {
@@ -506,86 +603,4 @@ int main(int argc, const char* argv[], const char* env[])
     //        // do something with pids[i]
     //    }
     //}
-    
-
-    // version 2
-    int Version = -1;
-    if (Version == 2)
-    {
-        int maxCount = 256;
-        
-        int count = 0;
-        for (;;) { // 正常情况，只会执行一次，最多执行两次
-            pids = std::make_unique<DWORD[]>(maxCount); // 分配出独占的内存
-            DWORD actualSize;
-            if (!::EnumProcesses(pids.get(), maxCount * sizeof(DWORD), &actualSize))  //枚举出进程ID, 所有的
-                break;
-
-            count = actualSize / sizeof(DWORD);
-            if (count < maxCount) // 获取到了有效的pid数据数据
-                break;
-
-            // need to resize
-            maxCount *= 2;
-        }
-
-        // 处理得到的pid
-        for (int i = 0; i < count; i++) {
-            // do something with pids[i]
-            DWORD pid = pids[i];
-
-            // 打开一个可以查询有限信息的句柄
-            HANDLE hProcess = ::OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
-            if (!hProcess) {
-                printf("(%d) Failed to open a handle to process %d (error=%d)\n", i, pid, ::GetLastError());
-                continue;
-            }
-
-            // 启动时间
-            FILETIME start = { 0 }, dummy;
-            ::GetProcessTimes(hProcess, &start, &dummy, &dummy, &dummy);
-            SYSTEMTIME st;
-            ::FileTimeToLocalFileTime(&start, &start);
-            ::FileTimeToSystemTime(&start, &st);
-
-            // 镜像文件名
-            WCHAR exeName[MAX_PATH];
-            DWORD size = MAX_PATH;
-            BOOL result = ::QueryFullProcessImageName(hProcess, 0, exeName, &size);
-
-            // 输出得到的信息
-            printf("(%d) PID: %5d, Start: %d/%d/%d %02d:%02d:%02d Image: %ws\n",i,
-                pid, st.wDay, st.wMonth, st.wYear, st.wHour, st.wMinute, st.wSecond,
-                result ? exeName : L"Unknown");
-        }
-    }
-
-
-    if (Version == 3)
-    {
-        HANDLE hSnapshot = ::CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-        if (hSnapshot == INVALID_HANDLE_VALUE) {
-            // handle error
-        }
-
-        PROCESSENTRY32 pe;
-        pe.dwSize = sizeof(pe);
-        if (!::Process32First(hSnapshot, &pe)) {
-            // unlikely - handle error
-        }
-
-        int index = 0;
-
-        do {
-            printf("(%d) PID:%6d (PPID:%6d): %ws (Threads=%d) (Priority=%d)\n",
-                index++,pe.th32ProcessID, pe.th32ParentProcessID, pe.szExeFile,
-                pe.cntThreads, pe.pcPriClassBase);
-        } while (::Process32Next(hSnapshot, &pe));
-
-        ::CloseHandle(hSnapshot);
-    }
-    
-
-    getchar();
-    */
 }
